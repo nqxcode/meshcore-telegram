@@ -88,6 +88,21 @@ class MeshCoreTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await self.radio.validate_channel(0)
 
+    async def test_validate_channel_uses_configured_private_key(self):
+        private_name = "tulameshbridge"
+        private_key = "01" * 16
+        self.radio.radio.commands.get_channel = AsyncMock(return_value=SimpleNamespace(
+            type=gateway.EventType.CHANNEL_INFO,
+            payload={
+                "channel_name": private_name,
+                "channel_secret": private_key,
+            },
+        ))
+
+        with patch.dict(gateway.CHANNELS, {gateway.CHANNEL: private_name}):
+            with patch.dict(os.environ, MESHCORE_CHANNEL_KEY=private_key):
+                await self.radio.validate_channel(gateway.CHANNEL)
+
 
     async def test_channel_metadata_validation(self):
         cases = [

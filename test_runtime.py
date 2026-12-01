@@ -345,7 +345,9 @@ class ConfigureTests(unittest.IsolatedAsyncioTestCase):
 
         commands.set_radio.assert_awaited_once_with(868.731, 62.5, 8, 7)
         commands.set_name.assert_awaited_once_with("TulaMeshBridge")
-        commands.set_channel.assert_awaited_once_with(1, "#tulameshbridge")
+        commands.set_channel.assert_awaited_once_with(
+            1, "#tulameshbridge", gateway.channel_secret("#tulameshbridge"),
+        )
         commands.set_path_hash_mode.assert_awaited_once_with(1)
         commands.set_time.assert_awaited_once_with(1000)
         commands.reboot.assert_awaited_once_with()
@@ -353,6 +355,34 @@ class ConfigureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output.call_args_list, [
             call(label, "OK", flush=True) for label in ("radio", "name", "channel", "path hash", "time")
         ])
+
+    async def test_configure_private_channel_only(self):
+        private_key = "01" * 16
+        commands = SimpleNamespace(
+            set_channel=AsyncMock(return_value=SimpleNamespace(type=gateway.EventType.OK)),
+            get_channel=AsyncMock(return_value=SimpleNamespace(
+                type=gateway.EventType.CHANNEL_INFO,
+                payload={
+                    "channel_name": "tulameshbridge",
+                    "channel_secret": private_key,
+                },
+            )),
+        )
+        radio = SimpleNamespace(self_info={"name": "Шлюз"}, commands=commands, disconnect=AsyncMock())
+        settings = {
+            "MESHCORE_CHANNEL": "1",
+            "MESHCORE_CHANNEL_NAME": "tulameshbridge",
+            "MESHCORE_CHANNEL_KEY": private_key,
+        }
+
+        with patch.dict(os.environ, settings):
+            with patch.object(configure_meshcore.MeshCore, "create_serial", AsyncMock(return_value=radio)):
+                with patch("builtins.print"):
+                    await configure_meshcore.main(channel_only=True)
+
+        commands.set_channel.assert_awaited_once_with(1, "tulameshbridge", bytes.fromhex(private_key))
+        commands.get_channel.assert_awaited_once_with(1)
+        radio.disconnect.assert_awaited_once_with()
 
     async def test_configuration_rejection_does_not_reboot(self):
         for result in (None, SimpleNamespace(type=gateway.EventType.ERROR)):

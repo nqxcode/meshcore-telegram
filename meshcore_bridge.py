@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 import os
 import queue
@@ -11,6 +10,7 @@ from concurrent.futures import TimeoutError
 from meshcore import EventType, MeshCore
 
 import bridge
+from configure_meshcore import channel_secret, validate_channel
 
 
 CHANNEL = int(os.getenv("MESHCORE_CHANNEL", "1"))
@@ -93,17 +93,9 @@ class MeshCoreRadio:
         self.isConnected.set()
 
     async def validate_channel(self, channel):
-        result = await self.radio.commands.get_channel(channel)
         name = CHANNELS[channel]
-        expected_secret = PUBLIC_SECRET if channel == 0 else hashlib.sha256(name.encode()).digest()[:16]
-        if result is None or result.type != EventType.CHANNEL_INFO or result.payload.get("channel_name") != name:
-            raise RuntimeError("На устройстве не настроен канал Telegram-моста")
-
-        secret = result.payload.get("channel_secret")
-        if isinstance(secret, str):
-            secret = bytes.fromhex(secret)
-        if secret != expected_secret:
-            raise RuntimeError("Ключ канала MeshCore не соответствует его имени")
+        expected_secret = PUBLIC_SECRET if channel == 0 else channel_secret(name)
+        await validate_channel(self.radio.commands, channel, name, expected_secret)
 
     async def select_channel(self, channel, state):
         if channel not in CHANNELS or not self.isConnected.is_set():
@@ -231,7 +223,7 @@ def handle_channel_command(interface, message, state, command, parts):
 
     respond(
         f"Выбран канал {CHANNELS[channel]}. Пересылка в обе стороны переключена.\n"
-        + ("Сообщения группы теперь уходят в общий радиоэфир Public." if channel == 0 else "Сообщения группы идут в #tulameshbridge.")
+        + ("Сообщения группы теперь уходят в общий радиоэфир Public." if channel == 0 else f"Сообщения группы идут в {CHANNELS[channel]}.")
     )
 
 
